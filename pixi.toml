@@ -8,6 +8,10 @@ version = "0.1.0"
 [tasks]
 smoke-test = "python scripts/smoke_test.py"
 
+#NOTE: For reasons beyond me, the fortran compiler breaks if any of the folders 
+#      or files in this path have spaces in them. If you have problems, check 
+#      that there's no spaces.
+
 [dependencies]
 python = "3.11.*"
 numpy = ">=2.4.6,<3"
@@ -16,5 +20,16 @@ pandas = ">=3.1.0,<4"
 matplotlib = ">=3.11.2,<4"
 scikit-learn = ">=1.9.1,<2"
 jupyterlab = ">=4.6.5,<5"
-petitRADTRANS = "3.4.0"
-joblib = "1.6.0"
+joblib = "1.6.*"
+fortran-compiler = "*"
+c-compiler = "*"
+meson-python = "*"
+ninja = "*"
+cython = "*"
+pybind11 = "*"
+
+[pypi-options]
+no-build-isolation = ["petitradtrans"]
+
+[pypi-dependencies]
+petitradtrans = "==3.4.0"
