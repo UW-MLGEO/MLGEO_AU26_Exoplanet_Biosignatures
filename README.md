@@ -74,6 +74,47 @@ pixi run smoke-test
 
 The smoke test checks that the Python environment and basic ML packages work correctly.
 
+### Synthetic Random Forest baseline
+
+Run `pixi run python scripts/train_RF.py` after generating the model-ready
+`notebooks/synthetic_classification_data.npz` with
+`notebooks/SyntheticPlanets.ipynb`. The RF uses the notebook's binned, noisy
+0.5-5.5 um spectra from both terrestrial and H2/He-rich giant planets. It
+predicts the notebook's binary `biosignature_label` (presence of at least one
+of SO2, CH4, or CO); this synthetic label is not evidence of life on real
+planets.
+
+Synthetic assignments are read from
+`notebooks/synthetic_rf_partition_manifest.csv`; validation metrics use a
+training-only model, and independent test metrics use a model fitted on
+training plus validation data. The final model is saved as
+`synthetic_rf_model.joblib`. Per-spectrum synthetic scores, labels, splits,
+and in-sample/held-out status are written to
+`notebooks/synthetic_rf_results.csv`; use the held-out validation and test
+rows for evaluation, not the training rows. Archive files are taken from
+`ExoData/processed/` (after running `scripts/cleaner.py`) and assigned using
+`data/ai_ready/partitions.csv`.
+The script reports inference success/failure and prediction statistics by
+archive split, saving per-spectrum results to
+`ExoData/archival_rf_results.csv`. Since the archive partition table has no
+target labels, archive accuracy metrics are unavailable; excluded rows and
+spectra that do not cover the selected 2.8843-5.0725 um band are not scored.
+The script prints a descriptive probability-distribution comparison between
+archive predictions and synthetic held-out predictions; it is not an
+archival performance metric.
+
+### Synthetic logistic-regression baseline
+
+Run `pixi run python scripts/train_LR.py` to fit a standardized,
+L2-regularized logistic regression using the same synthetic and archival
+partitions as the RF. The scaler is fit on training data only for validation,
+then refit on train plus validation for final test evaluation and archive
+inference. Synthetic scores are written to
+`notebooks/synthetic_lr_results.csv`; archive scores are written to
+`ExoData/archival_lr_results.csv`. These files use the RF result schema and
+include a model column for comparison. Archive scores remain unlabeled
+inference, not accuracy metrics.
+
 ### Repository Files
 
 - `pixi.toml` — Project environment and dependencies.
@@ -82,6 +123,8 @@ The smoke test checks that the Python environment and basic ML packages work cor
 - `scripts/smoke_test.py` — Basic environment smoke test.
 - `scripts/data_download.py` — Downloads NASA atmospheric spectra into the raw-data directory.
 - `scripts/cleaner.py` — Removes unusable and duplicate records and normalizes modeled dependent values.
+- `scripts/train_RF.py` — Fits and evaluates the synthetic-spectra Random Forest baseline.
+- `scripts/train_LR.py` — Fits and evaluates the synthetic-spectra Logistic Regression baseline.
 - `data/ai_ready/description.yml` — Traveling description of source, variables, units, missing-data policy, partitions, and label status.
 
 ## Reflection

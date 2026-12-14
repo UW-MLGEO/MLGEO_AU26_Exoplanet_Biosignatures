@@ -1,8 +1,8 @@
 [workspace]
-authors = ["Kaira N <kaira@uw.edu>"]
+authors = ["Kaira N <kaira@uw.edu>", "Liam R <liamr3@uw.edu>"]
 channels = ["conda-forge"]
 name = "MLGEO_AU26_Exoplanet_Biosignatures"
-platforms = ["osx-arm64"]
+platforms = ["osx-arm64", "linux-64"]
 version = "0.1.0"
 
 [tasks]
