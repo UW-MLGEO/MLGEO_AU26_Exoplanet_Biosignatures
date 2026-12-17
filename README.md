@@ -1,13 +1,13 @@
 
-# Finding Earth-like Chemistry in Exoplanets
+# Detecting Biosignature Gases Across Exoplanets
 
 **Team:** Nathan Yandell, Liam Randell, Kaira Nair
 
 ## Scientific Question
 
-Can we use a machine learning algorithm to quickly and accurately find biosignature absorption lines in noisy exoplanet spectra from the James Webb Space Telescope (JWST)?
+Can machine learning identify spectral patterns associated with specified biosignature gases in noisy exoplanet atmospheric spectra?
 
-Exoplanet atmospheric spectroscopy is an important part of the search for life outside our solar system. By identifying molecular absorption lines in telescope spectra, we can look for evidence of potentially Earth-like chemistry in exoplanet atmospheres.
+This project investigates detecting signatures of target gases across the exoplanet types represented in our data, rather than restricting the search to Earth-like planets or atmospheres. The current binary target is the presence of at least one of SO2, CH4, or CO in a spectrum. Detecting these gases is not, by itself, evidence of life; the project evaluates gas-signature detection, not a planet's habitability or whether it hosts life.
 
 ## Data
 
@@ -19,9 +19,9 @@ Dataset: https://exoplanetarchive.ipac.caltech.edu/cgi-bin/atmospheres/nph-firef
 
 **Citation:** NASA Exoplanet Archive, Atmospheric Spectroscopy Table: https://exoplanetarchive.ipac.caltech.edu/cgi-bin/atmospheres/nph-firefly?atmospheres. Follow the Archive's cited publications for the originating studies in any analysis or publication.
 
-**License/data terms:** consult the NASA Exoplanet Archive data-access and redistribution terms before distributing a raw release. Public archive access used by this project does not require a username, password, API token, or committed credential. The repository does not include synthetic spectra or augmentation for the current release; added noise for augmentation remains future work.
+**License/data terms:** consult the NASA Exoplanet Archive data-access and redistribution terms before distributing a raw release. Public archive access used by this project does not require a username, password, API token, or committed credential. Synthetic spectra are generated for supervised training and evaluation, with noise included in the model-ready dataset.
 
-We plan to focus on specific wavelength ranges associated with molecules such as CO2, CH4, and SO2. Some spectra have noise or missing data, so preprocessing and normalization may be needed before training the model.
+The observational archive supplies spectra from multiple planets, studies, and instruments. Archive entries do not have target-gas labels, so they can be scored for inference but not used to calculate archive classification accuracy. Labeled synthetic spectra provide the supervised training and evaluation data and include terrestrial and gas-giant planet types.
 
 ### Downloading the Data
 
@@ -33,19 +33,17 @@ We plan to focus on specific wavelength ranges associated with molecules such as
 
 ## Machine Learning Approach
 
-We plan to use machine learning to identify absorption features associated with different molecules in exoplanet atmospheres.
+We use labeled synthetic spectra to train models to distinguish spectra with and without the target-gas group. Models are evaluated on held-out synthetic spectra and applied to eligible archival transmission spectra.
 
-Our proposed approach is a 1D Convolutional Neural Network (CNN), which can learn patterns across different wavelengths in the spectra. We may also use a simpler model, such as Random Forest, as a baseline for comparison.
+The project compares standardized, L2-regularized Logistic Regression and Random Forest baselines with a 1D Convolutional Neural Network (CNN). Models learn from spectral measurements, and the synthetic dataset includes both terrestrial and gas-giant examples.
 
-We plan to focus on relevant absorption bands rather than the entire spectrum, which may reduce the need for gap-filling.
+Training focuses on selected wavelength bands relevant to the available spectra. Spectra must cover the model's wavelength grid to be scored; incompatible coverage is reported rather than silently filled.
 
-We will investigate using synthetic spectra with added noise for training and testing.
+Synthetic spectra are partitioned into train, validation, and independent test sets. The validation set supports model development, while the independent test set is reserved for final evaluation.
 
 ## Evaluation
 
-We plan to evaluate how accurately the model identifies molecular absorption features in noisy spectra and how well it performs on data it has not seen before.
-
-Possible evaluation metrics include precision, recall, and F1-score.
+We evaluate held-out synthetic predictions with accuracy, balanced accuracy, precision, recall, F1, ROC AUC, and calibration metrics including the Brier score. Archive predictions are unlabeled inference, not archive performance metrics or proof of gas detection.
 
 ## Project Timeline
 
@@ -76,29 +74,52 @@ The smoke test checks that the Python environment and basic ML packages work cor
 
 ### Synthetic Spectra
 
-The synthetic generator uses seed `42`; generated spectra, metadata, synthetic
-result files, and model checkpoints carry an `S42` filename suffix. For example,
-the notebook writes `ExoSyn/spectra_S42.npz`,
-`ExoSyn/spectra_params_S42.csv`, and
-`ExoSyn/synthetic_classification_data_S42.npz`. The partition manifest is
-`notebooks/synthetic_rf_partition_manifest_S42.csv`. If the generator seed
-changes, keep the `SYNTHETIC_SEED` setting in the training scripts in sync.
-Defining a specific random seed allows to keep our generated and "randomized"
-spectra consistent across users, aiding in reproducability.
+The synthetic generator and `notebooks/SyntheticPlanets.ipynb` use seed `42`.
+Synthetic spectra, metadata, partition manifests, model results, calibration
+plots, and checkpoints include a seed-derived `S{seed}` filename suffix
+(currently `S42`). For example, the notebook writes
+`ExoSyn/spectra_S42.npz`, `ExoSyn/spectra_params_S42.csv`, and
+`ExoSyn/synthetic_classification_data_S42.npz`; the partition manifest is
+`notebooks/synthetic_rf_partition_manifest_S42.csv`. Recreate it after
+generating the model-ready spectra with
+`pixi run python scripts/create_synthetic_partition_manifest.py`. The script
+uses the seed to stratify a 70/15/15 train/validation/test split by planet type
+and biosignature label. If changing the seed, update `SEED` in the generator
+and notebook and `SYNTHETIC_SEED` in the training scripts to the same value.
 
 ### Synthetic logistic-regression baseline
 
 Run `pixi run python scripts/train_LR.py` to fit a standardized,
-L2-regularized logistic regression using the same synthetic and archival
-partitions as the RF. The scaler is fit on training data only for validation,
-then refit on train plus validation for final test evaluation and archive
+L2-regularized logistic regression. The scaler is fit on training data only for
+validation, then refit on train plus validation for final test evaluation and
 inference. Synthetic scores and the model are written to
 `ExoSyn/synthetic_lr_results_S42.csv` and
-`ExoSyn/synthetic_lr_model_S42.joblib`;
-archive scores are written to
-`ExoData/archival_lr_results.csv`. These files use the RF result schema and
-include a model column for comparison. Archive scores remain unlabeled
-inference, not accuracy metrics.
+`ExoSyn/synthetic_lr_model_S42.joblib`. A reliability diagram and Brier score
+are calculated from the independent synthetic test partition; the plot is saved
+to `ExoSyn/synthetic_lr_calibration_S42.png`.
+
+### Synthetic Random Forest baseline
+
+Run `pixi run python scripts/train_RF.py` after generating the model-ready
+`ExoSyn/synthetic_classification_data_S42.npz` with
+`notebooks/SyntheticPlanets.ipynb`. The RF uses the notebook's binned, noisy
+0.5-5.5 um spectra from terrestrial and gas-giant planets. It predicts the
+binary `biosignature_label` (presence of at least one of SO2, CH4, or CO); this
+synthetic label is not evidence of life on real planets. Synthetic scores and
+the model are written to `ExoSyn/synthetic_rf_results_S42.csv` and
+`ExoSyn/synthetic_rf_model_S42.joblib`.
+
+### Synthetic 1-D CNN
+
+Run `pixi run python scripts/train_CNN.py` to train the 1-D CNN on the same
+seeded synthetic spectra and evaluate it on held-out partitions. Synthetic
+scores and the model are written to `ExoSyn/synthetic_cnn_results_S42.csv` and
+`ExoSyn/synthetic_cnn_model_S42.pt`.
+
+The trainers also write per-spectrum archival predictions to
+`ExoData/archival_lr_results.csv`, `ExoData/archival_rf_results.csv`, and
+`ExoData/archival_cnn_results.csv`, respectively. These predictions are unlabeled
+inference rather than archive performance metrics.
 
 ### Repository Files
 
@@ -108,10 +129,10 @@ inference, not accuracy metrics.
 - `scripts/smoke_test.py` — Basic environment smoke test.
 - `scripts/data_download.py` — Downloads NASA atmospheric spectra into the raw-data directory.
 - `scripts/cleaner.py` — Removes unusable and duplicate records and normalizes modeled dependent values.
+- `scripts/create_synthetic_partition_manifest.py` — Recreates the seeded synthetic train/validation/test manifest.
 - `scripts/train_RF.py` — Fits and evaluates the synthetic-spectra Random Forest baseline.
 - `scripts/train_LR.py` — Fits and evaluates the synthetic-spectra Logistic Regression baseline.
-- `scripts/train_CNN.py` — Fits and evaluates the notebook-inspired 1-D CNN.
-- `data/ai_ready/description.yml` — Traveling description of source, variables, units, missing-data policy, partitions, and label status.
+- `scripts/train_CNN.py` — Fits and evaluates the synthetic-spectra 1-D CNN.
 
 ## Reflection
 

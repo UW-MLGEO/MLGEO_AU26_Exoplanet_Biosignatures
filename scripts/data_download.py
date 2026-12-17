@@ -96,6 +96,7 @@ def downloads_from_manifest(manifest_url: str) -> list[tuple[str, str]]:
 
 def download_file(url: str, destination: Path) -> bool:
     # Create the output directory and avoid downloading a nonempty file twice.
+    "Download a file unless a nonempty copy exists, removing partial output if the transfer fails."
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() and destination.stat().st_size > 0:
         print(f"skip  {destination.name}")
@@ -118,6 +119,7 @@ def download_file(url: str, destination: Path) -> bool:
 
 def main() -> int:
     # Define optional positional and named arguments for custom data sources and folders.
+    "Read download commands or archive manifest entries and download the requested spectra."
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("commands", nargs="?", type=Path,
                         help="Text file containing wget or curl download commands")

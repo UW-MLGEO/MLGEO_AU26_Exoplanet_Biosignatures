@@ -1,4 +1,6 @@
 import time
+from pathlib import Path
+
 import numpy as np
 import matplotlib.pyplot as plt 
 import scipy.constants as const 
@@ -6,6 +8,9 @@ from scipy.stats import qmc
 from scipy.stats import binned_statistic
 import pandas as pd
 from petitRADTRANS.radtrans import Radtrans
+
+OUTPUT_DIRECTORY = Path(__file__).resolve().parents[1] / "ExoSyn"
+OUTPUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
 
 N = 3000 #number of planets generated
 SEED = 42
@@ -89,6 +94,7 @@ n_layers = radtrans.pressures.size
 #Turns these 3000 prospective planets into spectra
 
 def run_one(row):
+    "Calculate one planet's transmission spectrum and return its wavelengths and transit depth in ppm."
     mu = row.mean_molar_mass
     mass_fractions = {prt_name[k]: (mu_i[k] / mu) * max(row[f'vmr_{k}'], 1e-30)
                                    * np.ones(n_layers)
@@ -117,12 +123,12 @@ for i in range(N):
     except Exception as e:
         failed.append((i, str(e)))
     if (i + 1) % 250 == 0:                          # checkpoint
-        np.savez_compressed('spectra_checkpoint.npz', spectra=spectra, wavelengths=wavelengths)
+        np.savez_compressed(OUTPUT_DIRECTORY / f'spectra_checkpoint_S{SEED}.npz', spectra=spectra, wavelengths=wavelengths)
         print(f"{i + 1}/{N} done")
 
 # ---------- 4. Save ----------
-df.to_csv('spectra_params.csv', index_label='id')
-np.savez_compressed('spectra.npz',
+df.to_csv(OUTPUT_DIRECTORY / f'spectra_params_S{SEED}.csv', index_label='id')
+np.savez_compressed(OUTPUT_DIRECTORY / f'spectra_S{SEED}.npz',
                     spectra_ppm=spectra,
                     wavelength_cm=wavelengths)
 print(f"{len(failed)} failures")

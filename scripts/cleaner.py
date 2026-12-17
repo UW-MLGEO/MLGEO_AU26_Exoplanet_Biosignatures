@@ -33,11 +33,13 @@ def numeric_value(value: str) -> float | None:
 
 
 def column_boundaries(header_line: str) -> list[tuple[int, int]]:
+    "Find each fixed-width table column's start and end indices from the header separators."
     separators = [index for index, character in enumerate(header_line) if character == "|"]
     return list(zip(separators, separators[1:]))
 
 
 def column_names(header_line: str) -> list[str]:
+    "Extract and trim column names from a pipe-delimited table header."
     boundaries = column_boundaries(header_line)
     return [
         header_line[start + 1:end].strip()
@@ -46,6 +48,7 @@ def column_names(header_line: str) -> list[str]:
 
 
 def format_number(value: float, width: int) -> str:
+    "Format a number to fit a fixed-width table cell, reducing precision when needed."
     text = format(value, ".10g")
     if len(text) > width:
         text = format(value, ".6g")
@@ -59,6 +62,7 @@ def set_table_cell(characters: list[str], boundaries: list[tuple[int, int]], col
 
 
 def normalize_table(source: Path, destination: Path, seen_spectra: set[tuple[str, ...]] = set()) -> bool:
+    "Remove unusable and duplicate rows, normalize measurement columns and uncertainties, and write the cleaned table."
     lines = source.read_text().splitlines()
 
     # IPAC tables store metadata first and put column names, data types, and units on the next three |---| delimited lines.
@@ -219,6 +223,7 @@ def normalize_table(source: Path, destination: Path, seen_spectra: set[tuple[str
 
 
 def main() -> int:
+    "Normalize each IPAC table in the input directory and report files that cannot be processed."
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input_directory", nargs="?", type=Path, default=DEFAULT_INPUT_DIRECTORY)
     parser.add_argument("output_directory", nargs="?", type=Path, default=DEFAULT_OUTPUT_DIRECTORY)

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 import numpy as np
 import pandas as pd
@@ -35,10 +35,15 @@ from sklearn.metrics import (
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-SYNTHETIC_DATA = PROJECT_ROOT / "notebooks" / "synthetic_classification_data.npz"
-SYNTHETIC_PARAMETERS = PROJECT_ROOT / "notebooks" / "spectra_params.csv"
-SYNTHETIC_MANIFEST = PROJECT_ROOT / "notebooks" / "synthetic_rf_partition_manifest.csv"
-SYNTHETIC_RESULTS = PROJECT_ROOT / "notebooks" / "synthetic_rf_results.csv"
+SYNTHETIC_SEED = 42
+SEED_TAG = f"S{SYNTHETIC_SEED}"
+SYNTHETIC_DIRECTORY = PROJECT_ROOT / "ExoSyn"
+SYNTHETIC_DATA = SYNTHETIC_DIRECTORY / f"synthetic_classification_data_{SEED_TAG}.npz"
+SYNTHETIC_PARAMETERS = SYNTHETIC_DIRECTORY / f"spectra_params_{SEED_TAG}.csv"
+SYNTHETIC_MANIFEST = (
+    PROJECT_ROOT / "notebooks" / f"synthetic_rf_partition_manifest_{SEED_TAG}.csv"
+)
+SYNTHETIC_RESULTS = SYNTHETIC_DIRECTORY / f"synthetic_rf_results_{SEED_TAG}.csv"
 ARCHIVE_PARTITIONS = PROJECT_ROOT / "data" / "ai_ready" / "partitions.csv"
 ARCHIVE_DIRECTORY = PROJECT_ROOT / "ExoData" / "processed"
 RANDOM_STATE = 42
@@ -51,10 +56,11 @@ PARTITIONS = ("train", "validation", "test")
 class ProbabilisticClassifier(Protocol):
     classes_: np.ndarray
 
-    def predict_proba(self, features: np.ndarray) -> np.ndarray: ...
+    def predict_proba(self, features: np.ndarray) -> np.ndarray: "Return each feature row's class probabilities."; ...
 
 
 def read_csv_with_trimmed_headers(path: Path) -> pd.DataFrame:
+    "Read a CSV file and strip surrounding whitespace from its column names."
     if not path.is_file():
         raise FileNotFoundError(f"Required CSV file not found: {path}")
     frame = pd.read_csv(path, skipinitialspace=True)
@@ -141,7 +147,7 @@ def load_synthetic_partitions(
     labels: np.ndarray,
     planet_types: np.ndarray,
 ):
-    """Use the committed per-spectrum manifest as the source of split IDs."""
+    """Use the generated per-spectrum manifest as the source of split IDs."""
     manifest = read_csv_with_trimmed_headers(manifest_path)
     required = {"sample_id", "planet_type", "biosignature_label", "partition"}
     if not required.issubset(manifest.columns):
@@ -183,6 +189,7 @@ def prepare_synthetic_features(
     lower_micron: float,
     upper_micron: float,
 ):
+    "Select the requested wavelength band, normalize each spectrum to its median, and flag unusable rows."
     band = (wavelength_um >= lower_micron) & (wavelength_um <= upper_micron)
     common_grid_um = wavelength_um[band]
     if common_grid_um.size < 2:
@@ -196,6 +203,7 @@ def prepare_synthetic_features(
 
 
 def make_model() -> RandomForestClassifier:
+    "Create the balanced random-forest classifier with the configured seed and tree settings."
     return RandomForestClassifier(
         n_estimators=500,
         random_state=RANDOM_STATE,
@@ -208,6 +216,7 @@ def make_model() -> RandomForestClassifier:
 def positive_class_probabilities(
     model: ProbabilisticClassifier, features: np.ndarray
 ) -> np.ndarray:
+    "Return probabilities for the positive class, requiring a unique positive-label class."
     positive_indexes = np.flatnonzero(model.classes_ == 1)
     if positive_indexes.size != 1:
         raise ValueError("Fitted classifier has no unique positive-label class")
@@ -220,6 +229,7 @@ def report_metrics(
     predictions: np.ndarray,
     probabilities: np.ndarray,
 ) -> None:
+    "Print accuracy, balanced accuracy, macro-precision/recall/F1, ROC AUC, and classification reports."
     print(f"\n{title} (n={labels.size})")
     print(f"Accuracy:          {accuracy_score(labels, predictions):.4f}")
     print(f"Balanced accuracy: {balanced_accuracy_score(labels, predictions):.4f}")
@@ -239,6 +249,7 @@ def report_metrics(
 
 
 def column_boundaries(header_line: str) -> list[tuple[int, int]]:
+    "Find each fixed-width spectrum column's start and end indices from the header separators."
     separators = [i for i, character in enumerate(header_line) if character == "|"]
     return list(zip(separators, separators[1:]))
 
@@ -248,6 +259,7 @@ def interpolate_spectrum(
     signal: np.ndarray,
     common_grid_um: np.ndarray,
 ) -> np.ndarray:
+    "Interpolate a spectrum onto a common wavelength grid and normalize it to its continuum."
     if (
         common_grid_um[0] < wavelength_um[0]
         or common_grid_um[-1] > wavelength_um[-1]
@@ -267,6 +279,7 @@ def interpolate_spectrum(
 def read_transmission_spectrum(
     path: Path, common_grid_um: np.ndarray
 ) -> tuple[np.ndarray, str]:
+    "Parse an IPAC transmission spectrum, interpolate its transit depths to the common grid, and return its planet name."
     lines = path.read_text().splitlines()
     metadata = {
         line[1:].split("=", 1)[0].strip(): line[1:].split("=", 1)[1].strip()
@@ -312,6 +325,7 @@ def read_transmission_spectrum(
 
 
 def load_archive_partitions(path: Path) -> pd.DataFrame:
+    "Load and validate archive partition metadata, normalize its fields, and return the assignments."
     frame = read_csv_with_trimmed_headers(path)
     required = {"filename", "planet", "type", "instrument", "split"}
     if not required.issubset(frame.columns):
@@ -334,7 +348,9 @@ def score_archive(
     common_grid_um: np.ndarray,
     output_path: Path,
     model_name: str = "random_forest",
+    feature_transform: Callable[[np.ndarray], np.ndarray] | None = None,
 ) -> pd.DataFrame:
+    "Predict biosignature probabilities for eligible archive spectra, save per-file results, and return the result table."
     assignments = load_archive_partitions(partitions_path)
     results = []
     features = []
@@ -391,6 +407,8 @@ def score_archive(
 
     if features:
         feature_matrix = np.asarray(features)
+        if feature_transform is not None:
+            feature_matrix = feature_transform(feature_matrix)
         probabilities = positive_class_probabilities(model, feature_matrix)
         predictions = (probabilities >= 0.5).astype(np.int8)
         for record_index, probability, prediction in zip(
@@ -474,6 +492,7 @@ def write_synthetic_results(
 def print_comparison_statistics(
     synthetic_results: pd.DataFrame, archive_results: pd.DataFrame
 ) -> None:
+    "Compare held-out synthetic and unlabeled archive score distributions without presenting them as archive accuracy."
     print("\n=== Synthetic vs. archival score comparison ===")
     synthetic_holdout = synthetic_results.loc[
         synthetic_results["evaluation_eligible"]
@@ -506,6 +525,7 @@ def print_synthetic_statistics(
     manifest: pd.DataFrame,
     indexes: dict[str, np.ndarray],
 ) -> None:
+    "Report synthetic-data validity, class balance, and usable samples in each manifest partition."
     print("\n=== Synthetic data ===")
     print(f"Parameter rows: {stats['parameter_rows']}")
     if stats["parameter_valid_rows"] is not None:
@@ -539,6 +559,7 @@ def print_synthetic_statistics(
 
 
 def print_archive_statistics(results: pd.DataFrame) -> None:
+    "Report archive prediction, failure, and exclusion counts and summarize predicted probabilities by partition."
     print("\n=== Archival inference ===")
     total = len(results)
     excluded = int((results["status"] == "excluded").sum())
@@ -583,6 +604,7 @@ def print_archive_statistics(results: pd.DataFrame) -> None:
 
 
 def main() -> None:
+    "Train and evaluate the random-forest model on synthetic spectra, score archive spectra, and write result tables."
     parser = argparse.ArgumentParser(
         description="Evaluate synthetic RF performance and score partitioned archive spectra."
     )
@@ -606,7 +628,7 @@ def main() -> None:
     parser.add_argument(
         "--model",
         type=Path,
-        default=PROJECT_ROOT / "synthetic_rf_model.joblib",
+        default=SYNTHETIC_DIRECTORY / f"synthetic_rf_model_{SEED_TAG}.joblib",
     )
     args = parser.parse_args()
     if args.lower_micron >= args.upper_micron:

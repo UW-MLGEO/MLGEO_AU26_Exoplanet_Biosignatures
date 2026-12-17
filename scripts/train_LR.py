@@ -6,13 +6,18 @@ import argparse
 from pathlib import Path
 from typing import Protocol
 
+import matplotlib
+matplotlib.use("Agg")
 import numpy as np
 import pandas as pd
+from matplotlib import pyplot as plt
 from joblib import dump
+from sklearn.calibration import calibration_curve
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     balanced_accuracy_score,
+    brier_score_loss,
     classification_report,
     confusion_matrix,
     f1_score,
@@ -236,6 +241,41 @@ def report_metrics(
         target_names=LABEL_NAMES,
         zero_division=0,
     ))
+
+
+def plot_calibration(
+    labels: np.ndarray,
+    probabilities: np.ndarray,
+    output_path: Path,
+) -> float:
+    """Save a reliability diagram for held-out biosignature predictions and return its Brier score."""
+    fraction_positive, mean_predicted = calibration_curve(
+        labels, probabilities, n_bins=10, strategy="quantile"
+    )
+    brier_score = brier_score_loss(labels, probabilities)
+
+    figure, axis = plt.subplots(figsize=(5, 5))
+    axis.plot([0, 1], [0, 1], "k--", label="perfect calibration")
+    axis.plot(
+        mean_predicted,
+        fraction_positive,
+        "o-",
+        label="logistic regression",
+    )
+    axis.set(
+        xlabel="Mean predicted probability of target gas presence",
+        ylabel="Observed fraction with target gas",
+        title="Synthetic test-set calibration",
+    )
+    axis.legend()
+    axis.grid(alpha=0.3)
+    figure.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output_path, dpi=150)
+    plt.close(figure)
+    print(f"Brier score (independent synthetic test): {brier_score:.4f}")
+    print(f"Saved biosignature calibration plot: {output_path}")
+    return float(brier_score)
 
 
 def column_boundaries(header_line: str) -> list[tuple[int, int]]:
@@ -631,6 +671,11 @@ def main() -> None:
         type=Path,
         default=SYNTHETIC_DIRECTORY / f"synthetic_lr_model_{SEED_TAG}.joblib",
     )
+    parser.add_argument(
+        "--calibration-plot",
+        type=Path,
+        default=SYNTHETIC_DIRECTORY / f"synthetic_lr_calibration_{SEED_TAG}.png",
+    )
     args = parser.parse_args()
     if args.lower_micron >= args.upper_micron:
         parser.error("--lower-micron must be less than --upper-micron")
@@ -683,6 +728,11 @@ def main() -> None:
         labels[indexes["test"]],
         test_predictions,
         test_probabilities,
+    )
+    plot_calibration(
+        labels[indexes["test"]],
+        test_probabilities,
+        args.calibration_plot,
     )
     report_coefficients(final_model, common_grid_um)
 
