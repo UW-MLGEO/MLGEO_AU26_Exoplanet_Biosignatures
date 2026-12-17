@@ -74,6 +74,32 @@ pixi run smoke-test
 
 The smoke test checks that the Python environment and basic ML packages work correctly.
 
+### Synthetic Spectra
+
+The synthetic generator uses seed `42`; generated spectra, metadata, synthetic
+result files, and model checkpoints carry an `S42` filename suffix. For example,
+the notebook writes `ExoSyn/spectra_S42.npz`,
+`ExoSyn/spectra_params_S42.csv`, and
+`ExoSyn/synthetic_classification_data_S42.npz`. The partition manifest is
+`notebooks/synthetic_rf_partition_manifest_S42.csv`. If the generator seed
+changes, keep the `SYNTHETIC_SEED` setting in the training scripts in sync.
+Defining a specific random seed allows to keep our generated and "randomized"
+spectra consistent across users, aiding in reproducability.
+
+### Synthetic logistic-regression baseline
+
+Run `pixi run python scripts/train_LR.py` to fit a standardized,
+L2-regularized logistic regression using the same synthetic and archival
+partitions as the RF. The scaler is fit on training data only for validation,
+then refit on train plus validation for final test evaluation and archive
+inference. Synthetic scores and the model are written to
+`ExoSyn/synthetic_lr_results_S42.csv` and
+`ExoSyn/synthetic_lr_model_S42.joblib`;
+archive scores are written to
+`ExoData/archival_lr_results.csv`. These files use the RF result schema and
+include a model column for comparison. Archive scores remain unlabeled
+inference, not accuracy metrics.
+
 ### Repository Files
 
 - `pixi.toml` — Project environment and dependencies.
@@ -82,6 +108,9 @@ The smoke test checks that the Python environment and basic ML packages work cor
 - `scripts/smoke_test.py` — Basic environment smoke test.
 - `scripts/data_download.py` — Downloads NASA atmospheric spectra into the raw-data directory.
 - `scripts/cleaner.py` — Removes unusable and duplicate records and normalizes modeled dependent values.
+- `scripts/train_RF.py` — Fits and evaluates the synthetic-spectra Random Forest baseline.
+- `scripts/train_LR.py` — Fits and evaluates the synthetic-spectra Logistic Regression baseline.
+- `scripts/train_CNN.py` — Fits and evaluates the notebook-inspired 1-D CNN.
 - `data/ai_ready/description.yml` — Traveling description of source, variables, units, missing-data policy, partitions, and label status.
 
 ## Reflection
